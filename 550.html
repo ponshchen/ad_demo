@@ -1,0 +1,1133 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <title>content-gallery h5 template</title>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html,
+        body {
+            width: 100%;
+            overflow-x: hidden;
+        }
+
+        #container {
+            width: 100%;
+        }
+
+        .page-background {
+            display: block;
+            width: 100%;
+            height: auto;
+        }
+
+        /* 廣告主容器 */
+        #ad-wrapper {
+            width: 100%;
+            margin: auto;
+            position: relative;
+            overflow: hidden;
+        }
+
+        /* 第一段影片 */
+        #video1 {
+            display: block;
+            width: 100%;
+            height: auto;
+            aspect-ratio: auto 2 / 3;
+        }
+
+        /* ====================================
+           銀色九宮格遮罩定位
+           如需微調位置，主要修改此區
+           ==================================== */
+
+        #canvaContainer {
+            position: absolute;
+
+            width: 98.4%;
+            height: 41%;
+
+            top: 58.4%;
+            left: 0.8%;
+
+            z-index: 5;
+            overflow: hidden;
+            visibility: hidden;
+        }
+
+        /* 刮除後的獎品底圖 */
+        #prize {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+
+        /* 銀色刮除遮罩 */
+        #cover {
+            position: absolute;
+            inset: 0;
+            display: block;
+            width: 100%;
+            height: 100%;
+
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+
+            cursor: pointer;
+        }
+
+        /* 硬幣素材 */
+        #item {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            left: 0;
+            bottom: 10%;
+
+            z-index: 10;
+            pointer-events: none;
+
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        /* 手指引導素材 */
+        #finger {
+            position: absolute;
+            right: 3%;
+            bottom: 3%;
+
+            width: 110px;
+            height: 110px;
+
+            z-index: 20;
+            pointer-events: none;
+
+            animation: flash 1.5s infinite;
+        }
+
+        @keyframes flash {
+            0% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: 0.5;
+            }
+
+            100% {
+                opacity: 1;
+            }
+        }
+
+        /* 第二段影片 */
+        #video {
+            display: none;
+            width: 100%;
+            height: auto;
+            cursor: pointer;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="container">
+
+        <img
+            src="./images/background0.png"
+            class="page-background"
+            alt=""
+        />
+
+        <img
+            src="./images/background1.png"
+            class="page-background"
+            alt=""
+        />
+
+        <div id="ad-wrapper">
+
+            <!-- 第一段影片 -->
+            <video
+                muted
+                loop
+                playsinline
+                autoplay
+                preload="auto"
+                id="video1"
+            >
+                <source
+                    src="./images/550/1.mp4"
+                    type="video/mp4"
+                />
+            </video>
+
+            <!-- 九宮格刮除區域 -->
+            <div id="canvaContainer">
+
+                <!-- 刮除後的底圖 -->
+                <canvas id="prize"></canvas>
+
+                <!-- 銀色遮罩 -->
+                <canvas id="cover"></canvas>
+
+            </div>
+
+            <!-- 第二段影片：完整播放一次，停留最後一幕 -->
+            <video
+                muted
+                playsinline
+                preload="auto"
+                id="video"
+                onclick="openUrl()"
+            >
+                <source
+                    src="./images/550/video.mp4"
+                    type="video/mp4"
+                />
+            </video>
+
+            <!-- 硬幣 -->
+            <img
+                src="./images/550/item.gif"
+                alt=""
+                id="item"
+            />
+
+            <!-- 手指引導 -->
+            <img
+                src="./images/550/finger.gif"
+                alt=""
+                id="finger"
+            />
+
+        </div>
+
+        <img
+            src="./images/background2.png"
+            class="page-background"
+            alt=""
+        />
+
+    </div>
+
+    <script>
+
+        /* ====================================
+           基本設定
+           ==================================== */
+
+        const SCRATCH_PERCENT = 50;
+        const BRUSH_SIZE = 20;
+
+        // 第一 Cut 進入可視範圍後，6 秒未互動即切換第二 Cut
+        const AUTO_SWITCH_TIME = 6000;
+        const AUTO_SWITCH_VISIBLE_RATIO = 0.5;
+
+        let autoSwitchTimer = null;
+        let hasInteracted = false;
+        let adObserver = null;
+        let isAdVisible = false;
+
+        /*
+          auto：自動判斷素材是完整廣告或九宮格裁切圖
+          full：素材是完整廣告圖
+          crop：素材只有九宮格
+        */
+
+        const COVER_MODE = "auto";
+        const BACKGROUND_MODE = "auto";
+
+        const ad = document.getElementById("ad-wrapper");
+        const canvasContainer =
+            document.getElementById("canvaContainer");
+
+        const cover = document.getElementById("cover");
+        const prize = document.getElementById("prize");
+
+        const coverCtx = cover.getContext("2d", {
+            willReadFrequently: true
+        });
+
+        const prizeCtx = prize.getContext("2d");
+
+        const finger = document.getElementById("finger");
+        const item = document.getElementById("item");
+
+        const video1 = document.getElementById("video1");
+        const video = document.getElementById("video");
+
+        let width = 0;
+        let height = 0;
+
+        let mousedown = false;
+        let hasDone = false;
+        let ready = false;
+
+        let activePointer = null;
+        let lastPoint = null;
+
+        let coverImage = null;
+        let backgroundImage = null;
+
+        let initialPixels = 0;
+        let progressQueued = false;
+
+
+        /* ====================================
+           素材載入
+           ==================================== */
+
+        function loadImage(src) {
+
+            return new Promise((resolve, reject) => {
+
+                const image = new Image();
+
+                image.onload = () => resolve(image);
+
+                image.onerror = () => {
+                    console.warn("素材載入失敗：", src);
+                    reject(new Error(src));
+                };
+
+                image.src = src;
+
+            });
+
+        }
+
+
+        /* ====================================
+           九宮格銀色區域範圍
+           ==================================== */
+
+        function clipSilverCells(ctx) {
+
+            const columns = [0.030, 0.347, 0.664];
+            const rows = [0.050, 0.360, 0.670];
+
+            const cellWidth = width * 0.300;
+            const cellHeight = height * 0.285;
+
+            ctx.beginPath();
+
+            rows.forEach(row => {
+
+                columns.forEach(column => {
+
+                    const x = width * column;
+                    const y = height * row;
+
+                    const radius = Math.min(
+                        cellWidth,
+                        cellHeight
+                    ) * 0.10;
+
+                    if (typeof ctx.roundRect === "function") {
+
+                        ctx.roundRect(
+                            x,
+                            y,
+                            cellWidth,
+                            cellHeight,
+                            radius
+                        );
+
+                    } else {
+
+                        ctx.rect(
+                            x,
+                            y,
+                            cellWidth,
+                            cellHeight
+                        );
+
+                    }
+
+                });
+
+            });
+
+            ctx.clip();
+
+        }
+
+
+        /* ====================================
+           自動對應完整素材或裁切素材
+           ==================================== */
+
+        function drawAlignedImage(ctx, image, mode) {
+
+            if (!image) return;
+
+            const adRect = ad.getBoundingClientRect();
+
+            const imageRatio =
+                image.naturalWidth / image.naturalHeight;
+
+            const adRatio =
+                adRect.width / adRect.height;
+
+            const fullImage =
+                mode === "full" ||
+                (
+                    mode === "auto" &&
+                    Math.abs(imageRatio / adRatio - 1) < 0.15
+                );
+
+            ctx.save();
+
+            // 僅在九個銀色格子內繪製素材
+            clipSilverCells(ctx);
+
+            if (fullImage) {
+
+                // 完整廣告素材：取出對應九宮格的區域
+
+                const gridRect =
+                    canvasContainer.getBoundingClientRect();
+
+                const sx =
+                    (gridRect.left - adRect.left)
+                    / adRect.width
+                    * image.naturalWidth;
+
+                const sy =
+                    (gridRect.top - adRect.top)
+                    / adRect.height
+                    * image.naturalHeight;
+
+                const sw =
+                    gridRect.width
+                    / adRect.width
+                    * image.naturalWidth;
+
+                const sh =
+                    gridRect.height
+                    / adRect.height
+                    * image.naturalHeight;
+
+                ctx.drawImage(
+                    image,
+                    sx,
+                    sy,
+                    sw,
+                    sh,
+                    0,
+                    0,
+                    width,
+                    height
+                );
+
+            } else {
+
+                // 已裁切的九宮格素材
+
+                ctx.drawImage(
+                    image,
+                    0,
+                    0,
+                    width,
+                    height
+                );
+
+            }
+
+            ctx.restore();
+
+        }
+
+
+        /* ====================================
+           初始化 Canvas 尺寸與圖片
+           ==================================== */
+
+        function setupCanvas() {
+
+            if (hasDone || !coverImage) return;
+
+            const rect =
+                canvasContainer.getBoundingClientRect();
+
+            const newWidth = Math.round(rect.width);
+            const newHeight = Math.round(rect.height);
+
+            if (newWidth < 1 || newHeight < 1) return;
+
+            if (
+                ready &&
+                newWidth === width &&
+                newHeight === height
+            ) {
+                return;
+            }
+
+            width = newWidth;
+            height = newHeight;
+
+            cover.width = width;
+            cover.height = height;
+
+            prize.width = width;
+            prize.height = height;
+
+            mousedown = false;
+            activePointer = null;
+            lastPoint = null;
+
+            // 繪製刮除後的底圖
+
+            prizeCtx.clearRect(
+                0,
+                0,
+                width,
+                height
+            );
+
+            if (backgroundImage) {
+
+                drawAlignedImage(
+                    prizeCtx,
+                    backgroundImage,
+                    BACKGROUND_MODE
+                );
+
+            }
+
+            // 繪製銀色遮罩
+
+            coverCtx.globalCompositeOperation =
+                "source-over";
+
+            coverCtx.clearRect(
+                0,
+                0,
+                width,
+                height
+            );
+
+            drawAlignedImage(
+                coverCtx,
+                coverImage,
+                COVER_MODE
+            );
+
+            // 計算銀色區域原始像素數
+
+            initialPixels = countOpaquePixels();
+
+            if (initialPixels === 0) {
+                ready = false;
+                updateAutoSwitchTimer();
+                canvasContainer.style.visibility = "hidden";
+                return;
+            }
+
+            coverCtx.globalCompositeOperation =
+                "destination-out";
+
+            canvasContainer.style.visibility = "visible";
+
+            ready = true;
+
+            startAutoSwitch();
+
+        }
+
+
+        /* ====================================
+           初始化整個廣告
+           ==================================== */
+
+        async function initial() {
+
+            // 個別圖片載入失敗不影響整個網頁
+
+            Array.from(document.images).forEach(img => {
+
+                function hideBrokenImage() {
+                    console.warn("圖片載入失敗：", img.src);
+                    img.style.display = "none";
+                }
+
+                if (
+                    img.complete &&
+                    img.naturalWidth === 0
+                ) {
+
+                    hideBrokenImage();
+
+                } else if (!img.complete) {
+
+                    img.addEventListener(
+                        "error",
+                        hideBrokenImage,
+                        { once: true }
+                    );
+
+                }
+
+            });
+
+            // 載入銀色遮罩與剛刮開的底圖
+
+            const results = await Promise.allSettled([
+
+                loadImage("./images/550/cover.png"),
+
+                loadImage("./images/550/background.png")
+
+            ]);
+
+            if (results[0].status === "fulfilled") {
+
+                coverImage = results[0].value;
+
+            } else {
+
+                console.error("cover.png 載入失敗");
+
+                canvasContainer.style.display = "none";
+                item.style.display = "none";
+                finger.style.display = "none";
+
+                return;
+
+            }
+
+            if (results[1].status === "fulfilled") {
+
+                backgroundImage = results[1].value;
+
+            }
+
+            setupCanvas();
+
+            // 等待影片取得正確尺寸
+
+            video1.addEventListener(
+                "loadedmetadata",
+                setupCanvas
+            );
+
+            // 手機尺寸或方向變更時重新對齊
+
+            if (typeof ResizeObserver !== "undefined") {
+
+                const observer = new ResizeObserver(() => {
+                    setupCanvas();
+                });
+
+                observer.observe(ad);
+
+            } else {
+
+                window.addEventListener(
+                    "resize",
+                    setupCanvas
+                );
+
+            }
+
+            start();
+
+        }
+
+
+        /* ====================================
+           手指及滑鼠座標計算
+           ==================================== */
+
+        function getPosition(event) {
+
+            const rect =
+                cover.getBoundingClientRect();
+
+            const x =
+                (event.clientX - rect.left)
+                * cover.width / rect.width;
+
+            const y =
+                (event.clientY - rect.top)
+                * cover.height / rect.height;
+
+            return { x, y };
+
+        }
+
+
+        /* ====================================
+           硬幣跟隨手指
+           ==================================== */
+
+        function moveCoin(event) {
+
+            const rect = ad.getBoundingClientRect();
+
+            const x = event.clientX - rect.left;
+            const y = event.clientY - rect.top;
+
+            item.style.bottom = "auto";
+
+            item.style.left =
+                `${x - item.offsetWidth / 2}px`;
+
+            item.style.top =
+                `${y - item.offsetHeight / 2}px`;
+
+        }
+
+
+        /* ====================================
+           銀色遮罩刮除
+           ==================================== */
+
+        function scratch(point) {
+
+            coverCtx.globalCompositeOperation =
+                "destination-out";
+
+            coverCtx.lineCap = "round";
+            coverCtx.lineJoin = "round";
+
+            coverCtx.lineWidth = BRUSH_SIZE * 2;
+
+            coverCtx.beginPath();
+
+            if (lastPoint) {
+
+                coverCtx.moveTo(
+                    lastPoint.x,
+                    lastPoint.y
+                );
+
+                coverCtx.lineTo(
+                    point.x,
+                    point.y
+                );
+
+                coverCtx.stroke();
+
+            }
+
+            coverCtx.beginPath();
+
+            coverCtx.arc(
+                point.x,
+                point.y,
+                BRUSH_SIZE,
+                0,
+                Math.PI * 2
+            );
+
+            coverCtx.fill();
+
+            lastPoint = point;
+
+            // 更新刮除進度
+
+            if (!progressQueued) {
+
+                progressQueued = true;
+
+                requestAnimationFrame(() => {
+
+                    progressQueued = false;
+
+                    if (ready && !hasDone) {
+                        handleFilledPercentage();
+                    }
+
+                });
+
+            }
+
+        }
+
+
+        /* ====================================
+           開始刮除
+           ==================================== */
+
+        function eventDown(event) {
+
+            if (!ready || hasDone) return;
+
+            if (
+                event.pointerType === "mouse" &&
+                event.button !== 0
+            ) {
+                return;
+            }
+
+            if (activePointer !== null) return;
+
+            // 首次互動後取消自動切換，讓消費者繼續刮除
+            hasInteracted = true;
+            stopAutoSwitch();
+
+            event.preventDefault();
+
+            mousedown = true;
+            activePointer = event.pointerId;
+
+            lastPoint = null;
+
+            finger.style.display = "none";
+
+            cover.setPointerCapture(event.pointerId);
+
+            moveCoin(event);
+
+            const point = getPosition(event);
+
+            scratch(point);
+
+        }
+
+
+        /* ====================================
+           持續刮除
+           ==================================== */
+
+        function eventMove(event) {
+
+            if (
+                !ready ||
+                !mousedown ||
+                hasDone ||
+                event.pointerId !== activePointer
+            ) {
+                return;
+            }
+
+            event.preventDefault();
+
+            const point = getPosition(event);
+
+            moveCoin(event);
+
+            scratch(point);
+
+        }
+
+
+        /* ====================================
+           結束刮除
+           ==================================== */
+
+        function eventUp(event) {
+
+            if (
+                event.pointerId !== activePointer
+            ) {
+                return;
+            }
+
+            mousedown = false;
+            lastPoint = null;
+            activePointer = null;
+
+            if (
+                cover.hasPointerCapture(event.pointerId)
+            ) {
+
+                cover.releasePointerCapture(
+                    event.pointerId
+                );
+
+            }
+
+            if (ready && !hasDone) {
+                handleFilledPercentage();
+            }
+
+        }
+
+
+        /* ====================================
+           計算剩餘銀色像素
+           ==================================== */
+
+        function countOpaquePixels() {
+
+            const pixels = coverCtx.getImageData(
+                0,
+                0,
+                width,
+                height
+            ).data;
+
+            let count = 0;
+
+            for (
+                let i = 3;
+                i < pixels.length;
+                i += 4
+            ) {
+
+                if (pixels[i] >= 128) {
+                    count++;
+                }
+
+            }
+
+            return count;
+
+        }
+
+
+        /* ====================================
+           計算刮除百分比
+           ==================================== */
+
+        function handleFilledPercentage() {
+
+            if (
+                hasDone ||
+                initialPixels === 0
+            ) {
+                return;
+            }
+
+            const remainingPixels =
+                countOpaquePixels();
+
+            const percentage =
+                (
+                    1 -
+                    remainingPixels / initialPixels
+                ) * 100;
+
+            // 刮除達到 50% 後切換第二段影片
+
+            if (percentage >= SCRATCH_PERCENT) {
+
+                finishScratch();
+
+            }
+
+        }
+
+
+        /* ====================================
+           完成刮除並播放第二段影片
+           ==================================== */
+
+        function finishScratch() {
+
+            if (hasDone) return;
+
+            stopAutoSwitch();
+            hasDone = true;
+            ready = false;
+            mousedown = false;
+            activePointer = null;
+
+            canvasContainer.style.display = "none";
+
+            item.style.display = "none";
+            finger.style.display = "none";
+
+            video1.pause();
+            video1.style.display = "none";
+
+            video.style.display = "block";
+            video.currentTime = 0;
+
+            video.play().catch(error => {
+                console.warn("第二段影片播放失敗：", error);
+            });
+
+            cover.removeEventListener(
+                "pointerdown",
+                eventDown
+            );
+
+            cover.removeEventListener(
+                "pointermove",
+                eventMove
+            );
+
+            cover.removeEventListener(
+                "pointerup",
+                eventUp
+            );
+
+            cover.removeEventListener(
+                "pointercancel",
+                eventUp
+            );
+
+            cover.removeEventListener(
+                "lostpointercapture",
+                eventUp
+            );
+
+        }
+
+
+        /* ====================================
+           手機及電腦互動事件
+           ==================================== */
+
+        // 第一 Cut：只在廣告至少 50% 可視、頁籤可見時倒數
+        function updateAutoSwitchTimer() {
+
+            const canCount =
+                ready &&
+                !hasDone &&
+                !hasInteracted &&
+                isAdVisible &&
+                !document.hidden;
+
+            if (!canCount) {
+                clearTimeout(autoSwitchTimer);
+                autoSwitchTimer = null;
+                return;
+            }
+
+            if (autoSwitchTimer !== null) return;
+
+            autoSwitchTimer = setTimeout(() => {
+
+                autoSwitchTimer = null;
+
+                if (
+                    ready &&
+                    !hasDone &&
+                    !hasInteracted &&
+                    isAdVisible &&
+                    !document.hidden
+                ) {
+                    finishScratch();
+                }
+
+            }, AUTO_SWITCH_TIME);
+
+        }
+
+        function startAutoSwitch() {
+
+            if (hasDone || hasInteracted) return;
+
+            if (adObserver) {
+                updateAutoSwitchTimer();
+                return;
+            }
+
+            adObserver = new IntersectionObserver(entries => {
+
+                entries.forEach(entry => {
+                    if (entry.target !== ad) return;
+
+                    isAdVisible =
+                        entry.isIntersecting &&
+                        entry.intersectionRatio >= AUTO_SWITCH_VISIBLE_RATIO;
+
+                    updateAutoSwitchTimer();
+                });
+
+            }, {
+                threshold: [0, AUTO_SWITCH_VISIBLE_RATIO]
+            });
+
+            adObserver.observe(ad);
+
+            document.addEventListener(
+                "visibilitychange",
+                updateAutoSwitchTimer
+            );
+
+        }
+
+        function stopAutoSwitch() {
+
+            clearTimeout(autoSwitchTimer);
+            autoSwitchTimer = null;
+
+            if (adObserver) {
+                adObserver.disconnect();
+                adObserver = null;
+            }
+
+            document.removeEventListener(
+                "visibilitychange",
+                updateAutoSwitchTimer
+            );
+
+            isAdVisible = false;
+
+        }
+
+        function start() {
+
+            cover.addEventListener(
+                "pointerdown",
+                eventDown
+            );
+
+            cover.addEventListener(
+                "pointermove",
+                eventMove
+            );
+
+            cover.addEventListener(
+                "pointerup",
+                eventUp
+            );
+
+            cover.addEventListener(
+                "pointercancel",
+                eventUp
+            );
+
+            cover.addEventListener(
+                "lostpointercapture",
+                eventUp
+            );
+
+        }
+
+
+        /* ====================================
+           廣告導連網址
+           ==================================== */
+
+        function openUrl() {
+
+            window.open(
+                "https://www.pecos.com.tw/brands-%E4%BE%86%E4%B8%80%E5%AE%A2.html",
+                "_blank",
+                "noopener,noreferrer"
+            );
+
+        }
+
+
+        /* 啟動廣告 */
+
+        initial();
+
+    </script>
+
+</body>
+
+</html>
